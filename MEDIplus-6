@@ -1,0 +1,270 @@
+import customtkinter as ctk
+from tkinter import messagebox, simpledialog
+import uuid
+import webbrowser
+
+# Global UI Configuration
+ctk.set_appearance_mode("Dark")
+ctk.set_default_color_theme("blue")
+
+class MediPlusERP(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+
+        self.title("MEDIPLUS | Integrated Clinical & Pharmacy Suite")
+        self.geometry("1450x950")
+
+        # --- Core Data Structures ---
+        self.admins = {"Tahmid": "242014085", "Raju": "242014131", "Durjoy": "242014211"}
+        self.database = {
+            "Patient": {}, 
+            "Doctor": {}, 
+            "Intern": {}, 
+            "Pending_Staff": {}
+        }
+        self.inventory = {
+            "Napa Extra": {"price": 15, "stock": 100, "type": "Tablet"},
+            "Fexo 120": {"price": 8, "stock": 200, "type": "Tablet"},
+            "Seclo 20": {"price": 7, "stock": 150, "type": "Capsule"}
+        }
+        self.appointments = []
+        self.pharmacy_orders = []
+
+        # --- NEW FEATURES DATA ---
+        self.transactions = []
+        self.prescriptions = []
+        self.waiting_list = []
+
+        # Layout Setup
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        self.sidebar = ctk.CTkFrame(self, width=300, corner_radius=0)
+        self.sidebar.grid(row=0, column=0, sticky="nsew")
+        
+        self.container = ctk.CTkFrame(self, fg_color="transparent")
+        self.container.grid(row=0, column=1, sticky="nsew", padx=40, pady=40)
+
+        self.setup_sidebar()
+        self.show_home()
+
+    def setup_sidebar(self):
+        ctk.CTkLabel(self.sidebar, text="MEDIPLUS", font=("Helvetica", 38, "bold"), text_color="#3b8ed0").pack(pady=50)
+        
+        menu = [
+            ("🏠 Dashboard", self.show_home),
+            ("📝 User Registration", self.show_registration),
+            ("👨‍⚕️ Doctor Directory", self.show_doctor_list),
+            ("👤 Patient Portal", lambda: self.login_gate("Patient")),
+            ("🏥 Doctor Portal", lambda: self.login_gate("Doctor")),
+            ("🧬 Intern Portal", lambda: self.login_gate("Intern")),
+            ("💊 Medicine Market", self.show_pharmacy),
+            ("🔐 Admin Auditor", self.admin_access)
+        ]
+
+        for text, cmd in menu:
+            ctk.CTkButton(self.sidebar, text=text, anchor="w", fg_color="transparent", 
+                          hover_color="#2c3e50", height=55, font=("Arial", 15), command=cmd).pack(fill="x", padx=20, pady=5)
+        
+        ctk.CTkButton(self.sidebar, text="EXIT SYSTEM", fg_color="#e74c3c", command=self.quit).pack(side="bottom", fill="x", padx=30, pady=40)
+
+    def clear_container(self):
+        for widget in self.container.winfo_children(): widget.destroy()
+
+    def show_home(self):
+        self.clear_container()
+        ctk.CTkLabel(self.container, text="Enterprise System Overview", font=("Arial", 32, "bold")).pack(anchor="w", pady=(0, 40))
+        f = ctk.CTkFrame(self.container, fg_color="transparent"); f.pack(fill="x")
+        
+        self.metric(f, "Active Doctors", len(self.database["Doctor"]), "#1d8348", 0)
+        self.metric(f, "Verified Interns", len(self.database["Intern"]), "#7d3c98", 1)
+        self.metric(f, "Pending Approvals", len(self.database["Pending_Staff"]), "#922b21", 2)
+
+    def metric(self, p, l, v, c, col):
+        card = ctk.CTkFrame(p, width=300, height=150, fg_color=c, corner_radius=15)
+        card.grid(row=0, column=col, padx=15); card.grid_propagate(False)
+        ctk.CTkLabel(card, text=l, font=("Arial", 16)).pack(pady=(35, 5))
+        ctk.CTkLabel(card, text=str(v), font=("Arial", 35, "bold")).pack()
+
+    # --- REGISTRATION MODULE (UNCHANGED) ---
+    def show_registration(self):
+        self.clear_container()
+        ctk.CTkLabel(self.container, text="Create New Account", font=("Arial", 30, "bold")).pack(anchor="w", pady=20)
+        
+        scroll = ctk.CTkScrollableFrame(self.container, width=1000, height=700)
+        scroll.pack(fill="both", expand=True)
+
+        role_var = ctk.StringVar(value="Patient")
+        ctk.CTkOptionMenu(scroll, values=["Patient", "Doctor", "Intern"], variable=role_var, 
+                         command=lambda _: self.render_reg_form(scroll, role_var)).pack(pady=20)
+
+        self.form_box = ctk.CTkFrame(scroll, fg_color="transparent")
+        self.form_box.pack(fill="both", expand=True)
+        self.render_reg_form(scroll, role_var)
+
+    def render_reg_form(self, scroll, role_var):
+        for w in self.form_box.winfo_children(): w.destroy()
+        role = role_var.get()
+        entries = {}
+
+        entries['Name'] = self.create_input("Full Name")
+        entries['NID'] = self.create_input("National ID (NID)")
+        entries['Phone'] = self.create_input("Phone Number")
+
+        if role == "Patient":
+            entries['DOB'] = self.create_input("Date of Birth (DD/MM/YYYY)")
+            entries['Address'] = self.create_input("Residential Address")
+        elif role == "Doctor":
+            entries['Degree'] = self.create_input("Medical Degree")
+            entries['Speciality'] = self.create_input("Specialization")
+        elif role == "Intern":
+            entries['Institution'] = self.create_input("Medical Institution")
+            entries['Session'] = self.create_input("Session")
+
+        def submit_registration():
+            empty_fields = [k for k, v in entries.items() if not v.get().strip()]
+            if empty_fields:
+                messagebox.showwarning("Incomplete", "Fill all fields")
+                return
+
+            uid = uuid.uuid4().hex[:4].upper()
+            data = {k: v.get() for k, v in entries.items()}
+            data['role'] = role
+            
+            if role == "Patient":
+                self.database["Patient"][uid] = data
+            else:
+                self.database["Pending_Staff"][uid] = data
+            
+            messagebox.showinfo("Success", f"ID: {uid}")
+            self.show_home()
+
+        ctk.CTkButton(self.form_box, text="Register", command=submit_registration).pack(pady=40)
+
+    def create_input(self, ph):
+        e = ctk.CTkEntry(self.form_box, placeholder_text=ph, width=550, height=45)
+        e.pack(pady=10)
+        return e
+
+    # --- PHARMACY & ADMIN MODULES (RESTORED) ---
+    def show_pharmacy(self):
+        self.clear_container()
+        ctk.CTkLabel(self.container, text="Medicine Marketplace", font=("Arial", 30, "bold")).pack(anchor="w", pady=20)
+        sc = ctk.CTkScrollableFrame(self.container, width=1000, height=650); sc.pack(fill="both")
+        for med, info in self.inventory.items():
+            card = ctk.CTkFrame(sc, border_width=1); card.pack(fill="x", pady=8, padx=20)
+            ctk.CTkLabel(card, text=f"{med} ({info['type']})", font=("Arial", 18, "bold"), text_color="#3b8ed0").pack(side="left", padx=20, pady=20)
+            ctk.CTkLabel(card, text=f"Price: {info['price']} BDT", font=("Arial", 14)).pack(side="left", padx=20)
+            
+            def buy(m=med):
+                pid = simpledialog.askstring("Order", "Enter Patient ID:")
+                if pid in self.database["Patient"]:
+                    self.pharmacy_orders.append({"patient": pid, "medicine": m})
+                    messagebox.showinfo("Order Placed", f"Order for {m} sent to Admin.")
+                else:
+                    messagebox.showerror("Error", "ID not found.")
+            ctk.CTkButton(card, text="Order Now", command=buy).pack(side="right", padx=20)
+
+    # --- PATIENT PORTAL (UPDATED) ---
+    def patient_portal(self, pid):
+        self.clear_container()
+        ctk.CTkLabel(self.container, text="Patient Portal", font=("Arial", 28)).pack(pady=20)
+
+        def book():
+            did = simpledialog.askstring("Doctor", "Enter Doctor ID:")
+            if did not in self.database["Doctor"]:
+                messagebox.showerror("Error", "Doctor not found")
+                return
+
+            amount = simpledialog.askinteger("Payment", "Enter payment amount:")
+
+            self.waiting_list.append({"patient": pid, "doctor": did})
+            self.transactions.append({"patient": pid, "doctor": did, "amount": amount})
+
+            messagebox.showinfo("Success", "Booked & payment sent to admin")
+
+        def view_prescriptions():
+            win = ctk.CTkToplevel(self)
+            win.title("My Prescriptions")
+            win.geometry("400x400")
+
+            found = False
+            for p in self.prescriptions:
+                if p['patient'] == pid:
+                    found = True
+                    ctk.CTkLabel(win, text=f"Dr {p['doctor']} → {p['medicine']}").pack(pady=5)
+
+            if not found:
+                ctk.CTkLabel(win, text="No prescriptions yet").pack(pady=20)
+
+        ctk.CTkButton(self.container, text="Book Appointment", command=book).pack(pady=20)
+        ctk.CTkButton(self.container, text="View Prescriptions", command=view_prescriptions).pack(pady=10)
+
+    # --- DOCTOR PORTAL (UPDATED) --- (UPDATED) ---
+    def doctor_portal(self, did):
+        self.clear_container()
+        ctk.CTkLabel(self.container, text="Doctor Portal", font=("Arial", 28)).pack(pady=20)
+
+        for req in self.waiting_list:
+            if req['doctor'] == did:
+                frame = ctk.CTkFrame(self.container)
+                frame.pack(fill="x", pady=5)
+
+                ctk.CTkLabel(frame, text=f"Patient ID: {req['patient']}").pack(side="left", padx=10)
+
+                def approve(r=req):
+                    med = simpledialog.askstring("Prescription", "Write medicine:")
+                    self.prescriptions.append({"patient": r['patient'], "doctor": did, "medicine": med})
+                    self.waiting_list.remove(r)
+                    messagebox.showinfo("Done", "Approved & prescribed")
+                    self.doctor_portal(did)
+
+                ctk.CTkButton(frame, text="Approve", command=approve).pack(side="right")
+
+    # --- LOGIN UPDATED ---
+    def login_gate(self, role):
+        lid = simpledialog.askstring("Login", f"Enter {role} ID:")
+        if lid in self.database[role]:
+            if role == "Patient":
+                self.patient_portal(lid)
+            elif role == "Doctor":
+                self.doctor_portal(lid)
+            else:
+                messagebox.showinfo("Login", "Intern logged in")
+        else:
+            messagebox.showerror("Denied", "Invalid ID")
+
+    # --- ADMIN UPDATED ---
+    def admin_access(self):
+        u = simpledialog.askstring("Admin", "Username:")
+        if u in self.admins and simpledialog.askstring("Admin", "Password:", show="*") == self.admins[u]:
+            self.admin_panel(u)
+
+    def admin_panel(self, user):
+        self.clear_container()
+        tabs = ctk.CTkTabview(self.container, width=1100, height=750); tabs.pack()
+        t1 = tabs.add("Staff")
+        t2 = tabs.add("Transactions")
+        t3 = tabs.add("Prescriptions")
+
+        for uid, d in list(self.database["Pending_Staff"].items()):
+            def approve(u=uid):
+                self.database["Doctor"][u] = self.database["Pending_Staff"].pop(u)
+                self.admin_panel(user)
+            ctk.CTkButton(t1, text=f"Approve {d['Name']}", command=approve).pack()
+
+        for t in self.transactions:
+            ctk.CTkLabel(t2, text=f"Patient {t['patient']} → Doctor {t['doctor']} | {t['amount']} BDT").pack()
+
+        for p in self.prescriptions:
+            ctk.CTkLabel(t3, text=f"Patient {p['patient']} | Dr {p['doctor']} → {p['medicine']}").pack()
+
+    def show_doctor_list(self):
+        self.clear_container()
+        ctk.CTkLabel(self.container, text="Specialists", font=("Arial", 28, "bold")).pack(pady=20)
+        for u, d in self.database["Doctor"].items(): 
+            f = ctk.CTkFrame(self.container); f.pack(fill="x", pady=2)
+            ctk.CTkLabel(f, text=f"Dr. {d['Name']} | {d['Speciality']} | ID: {u}").pack(padx=20)
+
+if __name__ == "__main__":
+    app = MediPlusERP(); app.mainloop()
